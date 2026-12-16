@@ -1,0 +1,14 @@
+{
+  "name": "bridge-relayer-example",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Example off-chain relayer for the educational lock-and-mint bridge (not used by tests)",
+  "main": "relayer.js",
+  "scripts": {
+    "start": "node relayer.js"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "ethers": "^6.13.4"
+  }
+}
