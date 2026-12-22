@@ -39,7 +39,7 @@ be relayed twice (**replay protection**).
 │   ├── BridgeInvariant.t.sol     Handler-based invariant tests (locked == wrapped supply)
 │   └── DeployBridge.t.sol        2 tests that run the deploy scripts
 ├── script/DeployBridge.s.sol     DeploySourceChain (Chain A) and DeployDestinationChain (Chain B)
-├── relayer/relayer.js            Example off-chain relayer (Node + ethers v6). Documentation only, not run by tests
+├── relayer/relayer.js            Off-chain relayer (Node + ethers v6). Not run by tests; used for the live demo (section 7)
 └── NOTES.md
 ```
 
@@ -58,7 +58,7 @@ Deploying to two testnets (example: Sepolia as Chain A, Arbitrum Sepolia as Chai
 export RELAYER_ADDRESS=<relayer-wallet>
 forge script script/DeployBridge.s.sol:DeploySourceChain      --rpc-url $SEPOLIA_RPC_URL          --account <keystore> --broadcast
 forge script script/DeployBridge.s.sol:DeployDestinationChain --rpc-url $ARBITRUM_SEPOLIA_RPC_URL --account <keystore> --broadcast
-# then (optional) run the example relayer: cd relayer && npm install && cp .env.example .env && node relayer.js
+# then run the relayer against both RPCs (see section 7 for the exact command)
 ```
 
 ## 3. Flow
@@ -177,4 +177,67 @@ BridgeInvariantTest invariants:
 Suite result: ok. 1 passed; 0 failed; 0 skipped; finished in 341.39ms (336.12ms CPU time)
 
 Ran 3 test suites in 345.33ms (373.13ms CPU time): 25 tests passed, 0 failed, 0 skipped (25 total tests)
+```
+
+## 7. Live deployment (Sepolia → Arbitrum Sepolia)
+
+The bridge is deployed on two real testnets. Chain A is **Ethereum Sepolia**, Chain B is **Arbitrum Sepolia**.
+All contracts are verified, and `relayer/relayer.js` was run against both RPCs to relay one lock → mint
+and one burn → unlock.
+
+### Contracts
+
+| Chain | Contract | Address | Deploy tx |
+|---|---|---|---|
+| Sepolia | `SaylaniToken` (SYT) | [`0x30C6d1B738cae1faD8b1409787e26F85A8EeAC79`](https://sepolia.etherscan.io/address/0x30C6d1B738cae1faD8b1409787e26F85A8EeAC79#code) | [`0x79caa086…`](https://sepolia.etherscan.io/tx/0x79caa0864c0f39889700889dfa200f6b4f8f4e3271b2d1af3de0390c0ea19482) |
+| Sepolia | `SourceBridge` | [`0x638e549b971D0347d75742e37E457c85d54DB286`](https://sepolia.etherscan.io/address/0x638e549b971D0347d75742e37E457c85d54DB286#code) | [`0x313c360c…`](https://sepolia.etherscan.io/tx/0x313c360c0980906e3ecbd5f6c3d2283e25dda55176c5737408f2e8648558c8a8) |
+| Arbitrum Sepolia | `DestinationBridge` | [`0xEB935967e92a157ae37Afe0758830279Eec5C3d7`](https://sepolia.arbiscan.io/address/0xEB935967e92a157ae37Afe0758830279Eec5C3d7#code) | [`0x51a6c344…`](https://sepolia.arbiscan.io/tx/0x51a6c344f2797aef1de09e89b1f1d9b6e96fe9575bd83d31e13203c1fdd0dcbb) |
+| Arbitrum Sepolia | `WrappedToken` (wSYT) | [`0x914c12f01D3eC47957b5b5f959D09E244A8B9942`](https://sepolia.arbiscan.io/address/0x914c12f01D3eC47957b5b5f959D09E244A8B9942#code) | created inside the `DestinationBridge` constructor |
+
+Relayer = the deployer wallet `0xE4A1B4F4b145eaaE81AAf90211e35A60c1A1d7D4` (a test-only wallet).
+
+### Round trip
+
+| Step | Chain | What happened | Tx |
+|---|---|---|---|
+| 1 | Sepolia | `approve(SourceBridge, 100 SYT)` | [`0xa25a9ccb…`](https://sepolia.etherscan.io/tx/0xa25a9ccb573d6005d494da8da299a5bdfe1cf9b10b47f302aac905e92447abff) |
+| 2 | Sepolia | `lock(100 SYT, recipient)` → `Locked(nonce 1)` | [`0xc60c13a2…`](https://sepolia.etherscan.io/tx/0xc60c13a290637a7b755c2a36730e5f8997fd5a0762337ef018a64e4f1dd3483e) |
+| 3 | Arbitrum Sepolia | relayer `mint(recipient, 100, 1)` → 100 wSYT | [`0x96644305…`](https://sepolia.arbiscan.io/tx/0x96644305c2d23698b68b94bf6942a54d872b33ee866398c5d3203452d78d64d2) |
+| 4 | Arbitrum Sepolia | `burn(40 wSYT, recipient)` → `Burned(nonce 1)` | [`0xa4c2e458…`](https://sepolia.arbiscan.io/tx/0xa4c2e4581131bdd90b5e6a487dd0d0ead8a1a6043f32e796aca4a2e92592fbe0) |
+| 5 | Sepolia | relayer `unlock(recipient, 40, 1)` → 40 SYT back | [`0xa8ec2dc7…`](https://sepolia.etherscan.io/tx/0xa8ec2dc751e20f0181500e7eb9a0d034b084c07575fe51f4c758002fe1d2b3bf) |
+
+Relayer log:
+
+```
+Relayer: 0xE4A1B4F4b145eaaE81AAf90211e35A60c1A1d7D4 listening...
+Locked #1: 100.0 for 0xE4A1B4F4b145eaaE81AAf90211e35A60c1A1d7D4
+  minted on B, tx 0x96644305c2d23698b68b94bf6942a54d872b33ee866398c5d3203452d78d64d2
+Burned #1: 40.0 for 0xE4A1B4F4b145eaaE81AAf90211e35A60c1A1d7D4
+  unlocked on A, tx 0xa8ec2dc751e20f0181500e7eb9a0d034b084c07575fe51f4c758002fe1d2b3bf
+```
+
+### Supply invariant, checked on-chain after the round trip
+
+```bash
+cast call <SourceBridge>  "totalLocked()(uint256)"        --rpc-url $SEPOLIA_RPC_URL           # 60e18
+cast call <SaylaniToken>  "balanceOf(address)(uint256)" <SourceBridge> --rpc-url $SEPOLIA_RPC_URL  # 60e18
+cast call <WrappedToken>  "totalSupply()(uint256)"        --rpc-url $ARBITRUM_SEPOLIA_RPC_URL  # 60e18
+```
+
+| Check | Value |
+|---|---|
+| `SourceBridge.totalLocked()` (Sepolia) | 60 SYT |
+| `SaylaniToken.balanceOf(SourceBridge)` (Sepolia) | 60 SYT |
+| `WrappedToken.totalSupply()` (Arbitrum Sepolia) | 60 wSYT |
+| `DestinationBridge.processedNonces(1)` / `SourceBridge.processedBurns(1)` | `true` / `true` (replay protected) |
+
+**locked == wrapped supply (60 == 60).**
+
+How the relayer was run (values come from your own environment, never from a committed file):
+
+```bash
+cd relayer && npm install
+RPC_A=$SEPOLIA_RPC_URL RPC_B=$ARBITRUM_SEPOLIA_RPC_URL RELAYER_PRIVATE_KEY=<test key> \
+SOURCE_BRIDGE=0x638e549b971D0347d75742e37E457c85d54DB286 \
+DESTINATION_BRIDGE=0xEB935967e92a157ae37Afe0758830279Eec5C3d7 node relayer.js
 ```
